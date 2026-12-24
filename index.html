@@ -18,7 +18,7 @@
     <canvas
       id="scene"
       tabindex="0"
-      aria-label="Glass Lake: skate across a frozen lake surrounded by snowy mountains. W or up arrow to skate, A and D or left and right arrows to turn, S to stop, keys 1 to 6 change the time of day."
+      aria-label="Glass Lake: skate across a frozen lake surrounded by snowy mountains. W or up arrow to skate, A and D or left and right arrows to turn, S to stop, R and F or drag up and down to look up and down, keys 1 to 6 change the time of day, M changes the music."
     ></canvas>
 
     <header class="mark">
@@ -26,7 +26,19 @@
       <p>A frozen lake, mountains on every side, and nobody else here.</p>
     </header>
 
-    <button id="sound" class="sound" type="button" aria-pressed="false">Sound off</button>
+    <div class="audio">
+      <button id="sound" class="sound" type="button" aria-pressed="true">Sound on</button>
+      <button id="music-toggle" class="music-toggle" type="button" aria-expanded="false" aria-controls="music-list">
+        Music <span id="music-name">Air</span>
+      </button>
+      <div id="music-list" class="music-list" role="group" aria-label="Music" hidden>
+        <button type="button" data-track="air" aria-pressed="true">Air</button>
+        <button type="button" data-track="musicbox" aria-pressed="false">Music box</button>
+        <button type="button" data-track="piano" aria-pressed="false">Piano</button>
+        <button type="button" data-track="harp" aria-pressed="false">Harp</button>
+        <button type="button" data-track="none" aria-pressed="false">None</button>
+      </div>
+    </div>
 
     <nav class="presets" aria-label="Time and weather">
       <button type="button" data-preset="morning" aria-pressed="false"><kbd>1</kbd>Morning</button>
@@ -42,9 +54,12 @@
       <span><kbd>W</kbd> skate</span>
       <span><kbd>A</kbd><kbd>D</kbd> turn</span>
       <span><kbd>S</kbd> stop</span>
+      <span><kbd>R</kbd><kbd>F</kbd> look up</span>
+      <span><kbd>M</kbd> music</span>
       <span class="or">or hold the mouse and steer</span>
+      <span>pull down to see the sky</span>
     </p>
-    <p class="hint hint-touch">Hold to skate · drag to turn</p>
+    <p class="hint hint-touch">Hold to skate · drag to steer · pull down to look up</p>
 
     <p class="speed" aria-hidden="true"><span id="speed">0 km/h</span></p>
 

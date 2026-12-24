@@ -2,13 +2,23 @@
 // nothing sits below ~200 Hz, so there is no engine-like drone.
 
 const SCENES = {
-  morning: { wind: 0.45, windTone: 1500, pad: 0.15, singing: 2, birds: 9, sparkle: 0 },
-  sunset: { wind: 0.5, windTone: 1400, pad: 0.55, singing: 3, birds: 2, sparkle: 0 },
-  dusk: { wind: 0.4, windTone: 1300, pad: 0.75, singing: 4, birds: 0, sparkle: 1 },
-  night: { wind: 0.35, windTone: 1200, pad: 0.8, singing: 7, birds: 0, sparkle: 2 },
-  snowfall: { wind: 1, windTone: 850, pad: 0.45, singing: 2, birds: 0, sparkle: 0 },
-  aurora: { wind: 0.3, windTone: 1300, pad: 1, singing: 5, birds: 0, sparkle: 7 },
+  morning: { wind: 0.45, windTone: 1500, pad: 0.15, singing: 2, birds: 9, sparkle: 0, music: 0.6 },
+  sunset: { wind: 0.5, windTone: 1400, pad: 0.55, singing: 3, birds: 2, sparkle: 0, music: 0.8 },
+  dusk: { wind: 0.4, windTone: 1300, pad: 0.75, singing: 4, birds: 0, sparkle: 1, music: 0.9 },
+  night: { wind: 0.35, windTone: 1200, pad: 0.8, singing: 7, birds: 0, sparkle: 2, music: 0.9 },
+  snowfall: { wind: 1, windTone: 850, pad: 0.45, singing: 2, birds: 0, sparkle: 0, music: 0.75 },
+  aurora: { wind: 0.3, windTone: 1300, pad: 1, singing: 5, birds: 0, sparkle: 7, music: 1 },
 };
+
+export const TRACKS = [
+  { id: 'air', label: 'Air' },
+  { id: 'musicbox', label: 'Music box' },
+  { id: 'piano', label: 'Piano' },
+  { id: 'harp', label: 'Harp' },
+  { id: 'none', label: 'None' },
+];
+
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
 
 const CHORDS = [
   [261.63, 329.63, 392.0, 493.88, 587.33],
@@ -51,6 +61,7 @@ export function createSoundscape() {
   let wanted = true;
   let on = false;
   let scene = SCENES.sunset;
+  let track = 'air';
   let listeners = [];
   const n = {};
 
@@ -116,16 +127,24 @@ export function createSoundscape() {
     gust.start();
     windSrc.connect(windHP).connect(n.windLP).connect(n.wind).connect(n.master);
 
-    // soft high pad, almost all reverb
-    n.pad = ctx.createGain();
-    n.pad.gain.value = 0;
-    const padDry = ctx.createGain();
-    padDry.gain.value = 0.3;
-    n.pad.connect(padDry).connect(n.master);
-    n.pad.connect(n.reverb);
+    // music: one bus per track so switching is a crossfade
+    n.tracks = {};
+    const mix = { air: [0.3, 1], musicbox: [0.55, 0.8], piano: [0.6, 0.7], harp: [0.5, 0.85], none: [0, 0] };
+    for (const { id } of TRACKS) {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const dry = ctx.createGain();
+      dry.gain.value = mix[id][0];
+      const wetSend = ctx.createGain();
+      wetSend.gain.value = mix[id][1];
+      g.connect(dry).connect(n.master);
+      g.connect(wetSend).connect(n.reverb);
+      n.tracks[id] = g;
+    }
 
     applyScene(0.1);
-    padLoop();
+    harmony();
+    melody();
     events();
   }
 
@@ -135,11 +154,22 @@ export function createSoundscape() {
     n.wind.gain.setTargetAtTime(scene.wind * 0.045, now, tc);
     n.gustDepth.gain.setTargetAtTime(scene.wind * 0.03, now, tc);
     n.windLP.frequency.setTargetAtTime(scene.windTone, now, tc);
-    n.pad.gain.setTargetAtTime(scene.pad, now, tc);
+    for (const { id } of TRACKS) {
+      const level = id !== track ? 0 : id === 'air' ? scene.pad : scene.music;
+      n.tracks[id].gain.setTargetAtTime(level, now, tc);
+    }
   }
 
+  // the harmony clock: every track reads the same chord, so switching never clashes
   let chord = 0;
-  function padLoop() {
+  const currentChord = () => CHORDS[chord % CHORDS.length];
+  function harmony() {
+    if (track === 'air' && audible()) airPad();
+    chord++;
+    setTimeout(harmony, 10000);
+  }
+
+  function airPad() {
     const now = ctx.currentTime;
     for (const f of CHORDS[chord % CHORDS.length]) {
       for (const det of [-3, 3]) {
@@ -151,13 +181,119 @@ export function createSoundscape() {
         g.gain.linearRampToValueAtTime(0.006, now + 4);
         g.gain.setValueAtTime(0.006, now + 9);
         g.gain.linearRampToValueAtTime(0, now + 15);
-        o.connect(g).connect(n.pad);
+        o.connect(g).connect(n.tracks.air);
         o.start(now);
         o.stop(now + 15.1);
       }
     }
-    chord++;
-    setTimeout(padLoop, 10000);
+  }
+
+  // ---- instruments: plain sine/triangle partials, no samples ----
+  function partials(f, at, dest, amp, list, attack) {
+    for (const [mult, a, decay] of list) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f * mult;
+      o.detune.value = (Math.random() - 0.5) * 4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(amp * a, at + attack);
+      g.gain.exponentialRampToValueAtTime(0.00001, at + decay);
+      o.connect(g).connect(dest);
+      o.start(at);
+      o.stop(at + decay + 0.05);
+    }
+  }
+  function panned(dest, spread) {
+    return voice(dest, (Math.random() - 0.5) * spread);
+  }
+  // a tuned steel tine: bright strike partial that fades fast, round body that rings
+  function musicBoxNote(f, at, amp) {
+    partials(f, at, panned(n.tracks.musicbox, 0.8), amp, [[1, 1, 2.6], [2, 0.12, 1.2], [4.02, 0.22, 0.45]], 0.003);
+  }
+  // soft felted piano: upper partials die first
+  function pianoNote(f, at, amp) {
+    partials(f, at, panned(n.tracks.piano, 0.5), amp, [[1, 1, 4.2], [2, 0.38, 2.2], [3, 0.12, 1.2], [4, 0.05, 0.7]], 0.012);
+  }
+  // plucked harp: triangle through a lowpass that closes after the pluck
+  function harpNote(f, at, amp) {
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = f;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(f * 9, at);
+    lp.frequency.exponentialRampToValueAtTime(f * 1.6, at + 0.5);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(amp, at + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.00001, at + 2.6);
+    o.connect(lp).connect(g).connect(panned(n.tracks.harp, 0.9));
+    o.start(at);
+    o.stop(at + 2.7);
+  }
+
+  // ---- generative players, scheduled slightly ahead on the audio clock ----
+  let nextAt = 0;
+  let step = 0;
+  let walk = 4;
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  function nearestPenta(f) {
+    let best = 0;
+    for (let i = 0; i < PENTA.length; i++) if (Math.abs(PENTA[i] - f) < Math.abs(PENTA[best] - f)) best = i;
+    return best;
+  }
+  function wander() {
+    walk = Math.max(0, Math.min(PENTA.length - 1, walk + pick([-2, -1, -1, 1, 1, 2])));
+    return PENTA[walk];
+  }
+
+  const players = {
+    musicbox(at) {
+      // a slow, wandering tune; every 8th step a chord tone underneath
+      if (step % 8 === 0) musicBoxNote(currentChord()[0], at, 0.036);
+      if (step % 16 >= 14) return 0.6;
+      if (Math.random() < 0.7) {
+        const f = wander();
+        musicBoxNote(f, at, 0.042);
+        if (Math.random() < 0.18) musicBoxNote(PENTA[Math.max(0, walk - 2)], at + 0.01, 0.025);
+      }
+      return Math.random() < 0.2 ? 0.9 : 0.6;
+    },
+    piano(at) {
+      // a rolled chord to open each bar, then a few unhurried melody notes
+      if (step % 4 === 0) {
+        currentChord().forEach((f, i) => pianoNote(f, at + i * 0.09, i === 0 ? 0.05 : 0.032));
+        walk = nearestPenta(currentChord()[currentChord().length - 1] * 2);
+        return 1.3;
+      }
+      if (Math.random() < 0.65) pianoNote(wander(), at, 0.04);
+      return 1.3;
+    },
+    harp(at) {
+      // rippling arpeggios across two octaves, sometimes falling back down
+      if (step % 3 === 0) {
+        const c = currentChord();
+        const notes = [...c, ...c.map((f) => f * 2)].slice(0, 6 + Math.floor(Math.random() * 3));
+        if (Math.random() < 0.3) notes.reverse();
+        notes.forEach((f, i) => harpNote(f, at + i * 0.13, 0.05 * (1 - i * 0.05)));
+        return 2.4;
+      }
+      if (Math.random() < 0.5) harpNote(wander(), at, 0.045);
+      return 1.6;
+    },
+  };
+
+  function melody() {
+    const play = players[track];
+    if (audible() && play) {
+      const now = ctx.currentTime;
+      if (nextAt < now) nextAt = now + 0.05;
+      while (nextAt < now + 0.25) {
+        nextAt += play(nextAt);
+        step++;
+      }
+    }
+    setTimeout(melody, 100);
   }
 
   function voice(dest, panValue) {
@@ -241,7 +377,7 @@ export function createSoundscape() {
   }
 
   function events() {
-    if (on) {
+    if (audible()) {
       const tick = 0.25 / 60;
       if (Math.random() < scene.singing * tick) sing();
       if (Math.random() < scene.birds * tick) bird();
@@ -250,30 +386,52 @@ export function createSoundscape() {
     setTimeout(events, 250);
   }
 
+  const notify = () => listeners.forEach((f) => f());
   function start() {
-    if (!ctx) build();
-    ctx.resume();
+    if (!ctx) {
+      build();
+      ctx.onstatechange = () => {
+        if (audible() && track === 'air') airPad();
+        notify();
+      };
+    }
+    ctx.resume().catch(() => {});
     on = true;
     n.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.8);
-    listeners.forEach((f) => f());
+    notify();
   }
   function stop() {
     on = false;
     if (ctx) n.master.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
-    listeners.forEach((f) => f());
+    notify();
   }
+  // browsers keep audio suspended until the first click, tap or key press
+  const audible = () => on && ctx && ctx.state === 'running';
 
   return {
-    // first skate input starts the sound (browsers require a gesture)
+    // sound is on by default; this is called on load and again on the first gesture
     wake() {
-      if (wanted && !on) start();
+      if (wanted && !audible()) start();
     },
     toggle() {
+      if (wanted && !audible()) return start();
       wanted = !on;
       if (wanted) start();
       else stop();
     },
-    isOn: () => on,
+    isOn: () => wanted,
+    track: () => track,
+    setTrack(id) {
+      if (!TRACKS.some((t) => t.id === id)) return;
+      track = id;
+      nextAt = 0;
+      step = 0;
+      if (ctx) {
+        applyScene(0.6);
+        if (id === 'air' && audible()) airPad();
+      }
+      notify();
+    },
     onChange(fn) {
       listeners.push(fn);
     },

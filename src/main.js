@@ -3,7 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { skyVertex, skyFragment, iceShader, snowVertex, snowFragment } from './shaders.js';
 import { PRESETS, PRESET_ORDER } from './presets.js';
-import { createSoundscape } from './audio.js';
+import { createSoundscape, TRACKS } from './audio.js';
 
 const LAKE_R = 120;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -437,7 +437,14 @@ const MAX_SPEED = 12;
 const blades = { l: new THREE.Vector2(), r: new THREE.Vector2(), init: false };
 
 const keys = new Set();
-const pointer = { down: false, x: 0 };
+const pointer = { down: false, x: 0, y: 0 };
+// look up and down: drag vertically, scroll, or hold R / F
+const look = { pitch: 0, target: 0 };
+const PITCH_MIN = -0.35;
+const PITCH_MAX = 1.5;
+const tiltBy = (v) => {
+  look.target = THREE.MathUtils.clamp(look.target + v, PITCH_MIN, PITCH_MAX);
+};
 const isTyping = (e) => e.target.closest?.('button, input, textarea');
 
 window.addEventListener('keydown', (e) => {
@@ -448,7 +455,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (isTyping(e) && (e.code === 'Space' || e.code === 'Enter')) return;
   const k = e.code;
-  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) {
+  if (k === 'KeyM' && !e.metaKey && !e.ctrlKey) {
+    const i = TRACKS.findIndex((t) => t.id === sound.track());
+    setTrack(TRACKS[(i + 1) % TRACKS.length].id);
+    return;
+  }
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) {
     e.preventDefault();
     keys.add(k === 'Space' ? 'KeyW' : k);
     sound.wake();
@@ -460,12 +472,24 @@ window.addEventListener('blur', () => keys.clear());
 canvas.addEventListener('pointerdown', (e) => {
   pointer.down = true;
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = e.clientY;
   canvas.setPointerCapture(e.pointerId);
   sound.wake();
 });
 canvas.addEventListener('pointermove', (e) => {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  if (!pointer.down) return;
+  tiltBy(((e.clientY - pointer.y) / window.innerHeight) * 2.6);
+  pointer.y = e.clientY;
 });
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    tiltBy(-e.deltaY * (e.deltaMode === 1 ? 0.04 : 0.0016));
+  },
+  { passive: false },
+);
 const release = () => {
   pointer.down = false;
 };
@@ -566,13 +590,15 @@ function updatePlayer(dt) {
   return phase;
 }
 
-function updateCamera(phase, t) {
+function updateCamera(phase, t, dt) {
+  tiltBy(((keys.has('KeyR') ? 1 : 0) - (keys.has('KeyF') ? 1 : 0)) * dt * 1.1);
+  look.pitch += (look.target - look.pitch) * Math.min(dt * 8, 1);
   const motion = reduceMotion ? 0.25 : 1;
   const bobTarget = player.strideOn ? Math.sin(phase * Math.PI * 2) * 0.035 : 0;
   player.bob += (bobTarget - player.bob) * 0.2;
   camera.position.set(player.x, 1.62 + player.bob * motion + Math.sin(t * 0.7) * 0.004, player.z);
   camera.rotation.y = -player.yaw;
-  camera.rotation.x = -0.05;
+  camera.rotation.x = -0.05 + look.pitch;
   camera.rotation.z = -player.yawRate * 0.07 * Math.min(player.speed / 5, 1) * motion;
   const fov = 62 + (player.speed / MAX_SPEED) * 8 * motion;
   if (Math.abs(camera.fov - fov) > 0.01) {
@@ -581,20 +607,64 @@ function updateCamera(phase, t) {
   }
 }
 
-// ---------- sound ----------
+// ---------- sound: on by default, plus a choice of music ----------
 const sound = createSoundscape();
 sound.setScene(activePreset);
 const soundBtn = document.getElementById('sound');
-function syncSoundButton() {
+const musicBtn = document.getElementById('music-toggle');
+const musicName = document.getElementById('music-name');
+const musicList = document.getElementById('music-list');
+const trackButtons = [...musicList.querySelectorAll('[data-track]')];
+const MUSIC_KEY = 'glass-lake-music';
+
+function syncSoundUI() {
   const on = sound.isOn();
   soundBtn.setAttribute('aria-pressed', String(on));
   soundBtn.textContent = on ? 'Sound on' : 'Sound off';
+  const id = sound.track();
+  musicName.textContent = TRACKS.find((t) => t.id === id).label;
+  for (const b of trackButtons) b.setAttribute('aria-pressed', String(b.dataset.track === id));
 }
-soundBtn.addEventListener('click', () => {
-  sound.toggle();
-  syncSoundButton();
+function setTrack(id) {
+  sound.setTrack(id);
+  try {
+    localStorage.setItem(MUSIC_KEY, id);
+  } catch {}
+  // choosing music means you want to hear it
+  if (!sound.isOn() && id !== 'none') sound.toggle();
+  else sound.wake();
+}
+function setMenu(open) {
+  musicBtn.setAttribute('aria-expanded', String(open));
+  musicList.hidden = !open;
+}
+
+soundBtn.addEventListener('click', () => sound.toggle());
+musicBtn.addEventListener('click', () => setMenu(musicList.hidden));
+for (const b of trackButtons) b.addEventListener('click', () => setTrack(b.dataset.track));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !musicList.hidden) {
+    setMenu(false);
+    musicBtn.focus();
+  }
 });
-sound.onChange(syncSoundButton);
+sound.onChange(syncSoundUI);
+
+let savedTrack = null;
+try {
+  savedTrack = localStorage.getItem(MUSIC_KEY);
+} catch {}
+if (savedTrack) sound.setTrack(savedTrack);
+
+// browsers only allow audio after a gesture: try now, then again on the first click, tap or key
+sound.wake();
+const audioUI = document.querySelector('.audio');
+const firstGesture = (e) => {
+  if (!musicList.hidden && !audioUI.contains(e.target)) setMenu(false);
+  if (!audioUI.contains(e.target)) sound.wake();
+};
+for (const type of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(type, firstGesture, true);
+syncSoundUI();
 
 // ---------- loop ----------
 function snowScale() {
@@ -628,7 +698,7 @@ renderer.setAnimationLoop(() => {
   }
 
   const phase = updatePlayer(dt);
-  updateCamera(phase, t);
+  updateCamera(phase, t, dt);
   flushMarks();
 
   skyMat.uniforms.uTime.value = t;

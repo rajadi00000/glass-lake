@@ -42,7 +42,7 @@ body {
 }
 
 .mark,
-.sound,
+.audio,
 .presets,
 .hint,
 .speed {
@@ -83,9 +83,19 @@ body {
   line-height: 1.6;
 }
 
-.sound {
+.audio {
   top: var(--edge);
   right: var(--edge);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  animation-delay: 1s;
+}
+
+.sound,
+.music-toggle,
+.music-list button {
   background: none;
   border: none;
   color: var(--dim);
@@ -95,9 +105,75 @@ body {
   text-transform: uppercase;
   cursor: pointer;
   padding: 0.4rem 0.2rem;
-  animation-delay: 1s;
+  text-shadow: var(--shadow);
+  transition: color 0.4s ease;
 }
 
+.music-toggle {
+  text-transform: none;
+  letter-spacing: 0.08em;
+}
+
+#music-name {
+  color: var(--frost);
+  margin-left: 0.35rem;
+}
+
+.music-toggle::after {
+  content: '';
+  display: inline-block;
+  width: 0.32rem;
+  height: 0.32rem;
+  margin-left: 0.5rem;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  rotate: 45deg;
+  translate: 0 -0.15rem;
+  transition: rotate 0.3s ease, translate 0.3s ease;
+}
+
+.music-toggle[aria-expanded='true']::after {
+  rotate: 225deg;
+  translate: 0 0.05rem;
+}
+
+/* the music menu: a short column hanging off the right edge */
+.music-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 0.2rem;
+  padding-right: 0.6rem;
+  border-right: 1px solid var(--line);
+  animation: rise 0.4s cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.music-list[hidden] {
+  display: none;
+}
+
+.music-list button {
+  position: relative;
+  text-transform: none;
+  letter-spacing: 0.08em;
+  padding: 0.3rem 0.2rem;
+}
+
+.music-list button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: calc(-0.6rem - 3px);
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  translate: 0 -50%;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
+.music-toggle:hover,
+.music-list button:hover,
+.music-list button[aria-pressed='true'],
 .sound:hover,
 .sound[aria-pressed='true'] {
   color: var(--frost);
@@ -165,7 +241,9 @@ body {
 }
 
 .presets button:focus-visible,
-.sound:focus-visible {
+.sound:focus-visible,
+.music-toggle:focus-visible,
+.music-list button:focus-visible {
   outline: 1px solid var(--frost);
   outline-offset: 3px;
 }
@@ -235,7 +313,7 @@ kbd {
     left: var(--edge);
     right: var(--edge);
     translate: none;
-    bottom: calc(var(--edge) + 2.6rem);
+    bottom: calc(var(--edge) + 3.9rem);
     display: grid;
     grid-template-columns: repeat(3, auto);
     justify-content: space-between;
@@ -292,8 +370,12 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .music-list {
+    animation: none;
+  }
+
   .mark,
-  .sound,
+  .audio,
   .presets,
   .hint,
   .speed {
