@@ -1,0 +1,330 @@
+// Everything is synthesised; no audio files. Kept bright and airy:
+// nothing sits below ~200 Hz, so there is no engine-like drone.
+
+const SCENES = {
+  morning: { wind: 0.45, windTone: 1500, pad: 0.15, singing: 2, birds: 9, sparkle: 0 },
+  sunset: { wind: 0.5, windTone: 1400, pad: 0.55, singing: 3, birds: 2, sparkle: 0 },
+  dusk: { wind: 0.4, windTone: 1300, pad: 0.75, singing: 4, birds: 0, sparkle: 1 },
+  night: { wind: 0.35, windTone: 1200, pad: 0.8, singing: 7, birds: 0, sparkle: 2 },
+  snowfall: { wind: 1, windTone: 850, pad: 0.45, singing: 2, birds: 0, sparkle: 0 },
+  aurora: { wind: 0.3, windTone: 1300, pad: 1, singing: 5, birds: 0, sparkle: 7 },
+};
+
+const CHORDS = [
+  [261.63, 329.63, 392.0, 493.88, 587.33],
+  [329.63, 392.0, 440.0, 523.25],
+  [349.23, 440.0, 523.25, 659.25],
+  [293.66, 392.0, 493.88, 659.25],
+];
+
+function noiseBuffer(ctx, seconds, pink) {
+  const len = ctx.sampleRate * seconds;
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    if (!pink) {
+      d[i] = w * 0.5;
+      continue;
+    }
+    b0 = 0.997 * b0 + w * 0.029591;
+    b1 = 0.985 * b1 + w * 0.032534;
+    b2 = 0.95 * b2 + w * 0.048056;
+    d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.5;
+  }
+  return buf;
+}
+
+function impulse(ctx, seconds, decay) {
+  const len = ctx.sampleRate * seconds;
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+  }
+  return buf;
+}
+
+export function createSoundscape() {
+  let ctx = null;
+  let wanted = true;
+  let on = false;
+  let scene = SCENES.sunset;
+  let listeners = [];
+  const n = {};
+
+  function loop(buf) {
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.start(0, Math.random() * buf.duration);
+    return s;
+  }
+
+  function build() {
+    ctx = new AudioContext();
+    n.master = ctx.createGain();
+    n.master.gain.value = 0;
+    n.master.connect(ctx.destination);
+
+    n.reverb = ctx.createConvolver();
+    n.reverb.buffer = impulse(ctx, 4, 2.6);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.55;
+    n.reverb.connect(wet).connect(n.master);
+
+    n.white = noiseBuffer(ctx, 4, false);
+    n.pink = noiseBuffer(ctx, 8, true);
+
+    // blades gliding: bright hiss that follows speed
+    const glideSrc = loop(n.white);
+    n.glideBP = ctx.createBiquadFilter();
+    n.glideBP.type = 'bandpass';
+    n.glideBP.frequency.value = 3000;
+    n.glideBP.Q.value = 0.8;
+    n.glide = ctx.createGain();
+    n.glide.gain.value = 0;
+    glideSrc.connect(n.glideBP).connect(n.glide).connect(n.master);
+
+    // braking: a harsher scrape
+    const scrapeSrc = loop(n.white);
+    const scrapeHP = ctx.createBiquadFilter();
+    scrapeHP.type = 'highpass';
+    scrapeHP.frequency.value = 1900;
+    n.scrape = ctx.createGain();
+    n.scrape.gain.value = 0;
+    scrapeSrc.connect(scrapeHP).connect(n.scrape);
+    n.scrape.connect(n.master);
+    n.scrape.connect(n.reverb);
+
+    // wind across the lake
+    const windSrc = loop(n.pink);
+    const windHP = ctx.createBiquadFilter();
+    windHP.type = 'highpass';
+    windHP.frequency.value = 260;
+    n.windLP = ctx.createBiquadFilter();
+    n.windLP.type = 'lowpass';
+    n.windLP.frequency.value = scene.windTone;
+    n.wind = ctx.createGain();
+    n.wind.gain.value = 0;
+    const gust = ctx.createOscillator();
+    gust.frequency.value = 0.07;
+    n.gustDepth = ctx.createGain();
+    n.gustDepth.gain.value = 0;
+    gust.connect(n.gustDepth).connect(n.wind.gain);
+    gust.start();
+    windSrc.connect(windHP).connect(n.windLP).connect(n.wind).connect(n.master);
+
+    // soft high pad, almost all reverb
+    n.pad = ctx.createGain();
+    n.pad.gain.value = 0;
+    const padDry = ctx.createGain();
+    padDry.gain.value = 0.3;
+    n.pad.connect(padDry).connect(n.master);
+    n.pad.connect(n.reverb);
+
+    applyScene(0.1);
+    padLoop();
+    events();
+  }
+
+  function applyScene(tc) {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    n.wind.gain.setTargetAtTime(scene.wind * 0.045, now, tc);
+    n.gustDepth.gain.setTargetAtTime(scene.wind * 0.03, now, tc);
+    n.windLP.frequency.setTargetAtTime(scene.windTone, now, tc);
+    n.pad.gain.setTargetAtTime(scene.pad, now, tc);
+  }
+
+  let chord = 0;
+  function padLoop() {
+    const now = ctx.currentTime;
+    for (const f of CHORDS[chord % CHORDS.length]) {
+      for (const det of [-3, 3]) {
+        const o = ctx.createOscillator();
+        o.frequency.value = f;
+        o.detune.value = det + (Math.random() - 0.5) * 4;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(0.006, now + 4);
+        g.gain.setValueAtTime(0.006, now + 9);
+        g.gain.linearRampToValueAtTime(0, now + 15);
+        o.connect(g).connect(n.pad);
+        o.start(now);
+        o.stop(now + 15.1);
+      }
+    }
+    chord++;
+    setTimeout(padLoop, 10000);
+  }
+
+  function voice(dest, panValue) {
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = panValue;
+    pan.connect(dest);
+    return pan;
+  }
+
+  // frozen lakes "sing": fast, descending, laser-like chirps that echo away
+  function sing() {
+    const now = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.value = 0.6;
+    const pan = voice(out, Math.random() * 1.6 - 0.8);
+    out.connect(n.master);
+    out.connect(n.reverb);
+    const f0 = 1600 + Math.random() * 2400;
+    const reps = 1 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < reps; k++) {
+      const at = now + k * (0.09 + Math.random() * 0.16);
+      const dur = 0.25 + Math.random() * 0.45;
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f0 * (1 - k * 0.12), at);
+      o.frequency.exponentialRampToValueAtTime(220 + Math.random() * 160, at + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.03 / (k + 1), at + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g).connect(pan);
+      o.start(at);
+      o.stop(at + dur + 0.05);
+    }
+  }
+
+  // a chickadee-like "fee-bee" from the trees
+  function bird() {
+    const now = ctx.currentTime;
+    const out = voice(n.master, Math.random() * 1.6 - 0.8);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.6;
+    out.connect(wet).connect(n.reverb);
+    const base = 3700 + Math.random() * 500;
+    const notes = [
+      [0, base, 0.32],
+      [0.38, base * 0.85, 0.3],
+    ];
+    for (const [off, f, len] of notes) {
+      const at = now + off;
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f * 1.01, at);
+      o.frequency.linearRampToValueAtTime(f * 0.99, at + len);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.012, at + 0.04);
+      g.gain.setValueAtTime(0.012, at + len - 0.08);
+      g.gain.linearRampToValueAtTime(0, at + len);
+      o.connect(g).connect(out);
+      o.start(at);
+      o.stop(at + len + 0.02);
+    }
+  }
+
+  // tiny glassy bells for clear, starry skies
+  function sparkle() {
+    const now = ctx.currentTime;
+    const pent = [1046.5, 1174.7, 1318.5, 1568, 1760, 2093];
+    const f = pent[Math.floor(Math.random() * pent.length)];
+    const out = voice(n.reverb, Math.random() * 1.4 - 0.7);
+    for (const [mult, amp] of [[1, 0.012], [2.76, 0.004]]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f * mult;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(amp, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 3);
+      o.connect(g).connect(out);
+      o.start(now);
+      o.stop(now + 3.1);
+    }
+  }
+
+  function events() {
+    if (on) {
+      const tick = 0.25 / 60;
+      if (Math.random() < scene.singing * tick) sing();
+      if (Math.random() < scene.birds * tick) bird();
+      if (Math.random() < scene.sparkle * tick) sparkle();
+    }
+    setTimeout(events, 250);
+  }
+
+  function start() {
+    if (!ctx) build();
+    ctx.resume();
+    on = true;
+    n.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.8);
+    listeners.forEach((f) => f());
+  }
+  function stop() {
+    on = false;
+    if (ctx) n.master.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+    listeners.forEach((f) => f());
+  }
+
+  return {
+    // first skate input starts the sound (browsers require a gesture)
+    wake() {
+      if (wanted && !on) start();
+    },
+    toggle() {
+      wanted = !on;
+      if (wanted) start();
+      else stop();
+    },
+    isOn: () => on,
+    onChange(fn) {
+      listeners.push(fn);
+    },
+    setScene(name) {
+      scene = SCENES[name] || scene;
+      applyScene(1.5);
+    },
+    motion(speed, turn, brake) {
+      if (!ctx || !on) return;
+      const now = ctx.currentTime;
+      n.glide.gain.setTargetAtTime(Math.pow(speed, 1.1) * 0.08 * (1 + turn * 0.3), now, 0.08);
+      n.glideBP.frequency.setTargetAtTime(2200 + speed * 2800 + turn * 600, now, 0.1);
+      n.scrape.gain.setTargetAtTime(brake * (0.03 + speed * 0.12), now, 0.05);
+    },
+    stride(strength) {
+      if (!ctx || !on) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = n.white;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.2;
+      bp.frequency.setValueAtTime(1400, now);
+      bp.frequency.exponentialRampToValueAtTime(4200, now + 0.2);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(0.16 * strength, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+      const out = voice(n.master, (Math.random() - 0.5) * 0.4);
+      src.connect(bp).connect(g).connect(out);
+      src.start(now, Math.random() * 3);
+      src.stop(now + 0.35);
+    },
+    bump(strength) {
+      if (!ctx || !on) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = n.pink;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 220;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1200;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(0.35 * strength, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+      src.connect(hp).connect(lp).connect(g).connect(n.master);
+      src.start(now, Math.random() * 5);
+      src.stop(now + 0.45);
+    },
+  };
+}

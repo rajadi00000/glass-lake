@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#18244a" />
+    <title>Glass Lake</title>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@1,6..96,400&family=DM+Mono:wght@300;400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas
+      id="scene"
+      tabindex="0"
+      aria-label="Glass Lake: skate across a frozen lake surrounded by snowy mountains. W or up arrow to skate, A and D or left and right arrows to turn, S to stop, keys 1 to 6 change the time of day."
+    ></canvas>
+
+    <header class="mark">
+      <h1>Glass Lake</h1>
+      <p>A frozen lake, mountains on every side, and nobody else here.</p>
+    </header>
+
+    <button id="sound" class="sound" type="button" aria-pressed="false">Sound off</button>
+
+    <nav class="presets" aria-label="Time and weather">
+      <button type="button" data-preset="morning" aria-pressed="false"><kbd>1</kbd>Morning</button>
+      <button type="button" data-preset="sunset" aria-pressed="true"><kbd>2</kbd>Sunset</button>
+      <button type="button" data-preset="dusk" aria-pressed="false"><kbd>3</kbd>Dusk</button>
+      <button type="button" data-preset="night" aria-pressed="false"><kbd>4</kbd>Night</button>
+      <button type="button" data-preset="snowfall" aria-pressed="false"><kbd>5</kbd>Snowy night</button>
+      <button type="button" data-preset="aurora" aria-pressed="false"><kbd>6</kbd>Aurora</button>
+    </nav>
+    <p id="preset-live" class="visually-hidden" aria-live="polite">Sunset</p>
+
+    <p class="hint hint-keys">
+      <span><kbd>W</kbd> skate</span>
+      <span><kbd>A</kbd><kbd>D</kbd> turn</span>
+      <span><kbd>S</kbd> stop</span>
+      <span class="or">or hold the mouse and steer</span>
+    </p>
+    <p class="hint hint-touch">Hold to skate · drag to turn</p>
+
+    <p class="speed" aria-hidden="true"><span id="speed">0 km/h</span></p>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
