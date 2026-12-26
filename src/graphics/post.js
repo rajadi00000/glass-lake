@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { setDefine } from '../core/utils.js';
 
 // Everything here runs in linear HDR until OutputPass applies tone mapping and sRGB;
 // grain and vignette are added last, in display space.
@@ -111,19 +112,21 @@ void main() {
 }
 `;
 
-// only open sky near the sun lets light through
+// only open sky near the sun lets light through, and only light brighter than the sky itself:
+// a bright morning sky must not turn into one big glare
 const RAY_MASK_FRAG = /* glsl */ `
 uniform sampler2D tColor;
 uniform mat4 uCamWorld;
 uniform vec3 uSunDir;
+uniform float uThreshold;
 ${DEPTH}
 void main() {
   if (texture2D(tDepth, vUv).x < 1.0) { gl_FragColor = vec4(0.0); return; }
   vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 dir = normalize(mat3(uCamWorld) * (v.xyz / v.w));
   float s = max(dot(dir, uSunDir), 0.0);
-  vec3 c = texture2D(tColor, vUv).rgb;
-  gl_FragColor = vec4(c * (pow(s, 24.0) + 0.25 * pow(s, 6.0)), 1.0);
+  vec3 c = max(texture2D(tColor, vUv).rgb - uThreshold, 0.0);
+  gl_FragColor = vec4(c * pow(s, 24.0), 1.0);
 }
 `;
 
@@ -210,6 +213,7 @@ class LightingPass extends Pass {
       tColor: { value: source.target.texture },
       uCamWorld: { value: camera.matrixWorld },
       uSunDir: { value: this.sunDir },
+      uThreshold: { value: 1.2 },
     });
     this.blurMat = fsMaterial(RAY_BLUR_FRAG, {
       tMask: { value: this.maskTarget.texture },
@@ -423,17 +427,13 @@ export function createPost(renderer, scene, camera, { reduceMotion = false } = {
   const scenePass = new ScenePass(scene, camera, samples);
   const lighting = new LightingPass(scenePass, camera);
   const dof = new DofPass(scenePass, camera);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.55, 0.92);
+  // threshold sits above the brightest sky, so only the sun, glints and the aurora bloom
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.55, 1.5);
   const grain = new GrainPass();
   for (const p of [scenePass, lighting, dof, bloom, new OutputPass(), grain]) composer.addPass(p);
 
   let frame = 0;
   let grainClock = 0;
-  const setDefine = (mat, key, value) => {
-    if (mat.defines[key] === value) return;
-    mat.defines[key] = value;
-    mat.needsUpdate = true;
-  };
   return {
     lighting,
     dof,

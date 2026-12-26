@@ -24,6 +24,24 @@ npm run dev
 
 Your blades leave marks in the ice. Turn around to see the trail you carved.
 
+## Modes
+
+Switch between modes with **Zen · Run** at the top of the screen.
+
+- **Zen** is free skating, as described above.
+- **Run** is an endless three-lane course that loops around the lake. You skate forward automatically; the course drifts in and out, so no lap is the same.
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Change lane | `A` `D` / `←` `→` | swipe left / right |
+| Jump | `W` / `↑` / `Space` | tap or swipe up |
+| Pause | `Esc` / `P` | — |
+| Start / retry | `Space` / `Enter` | tap |
+
+- **Obstacles:** ice blocks (dodge), fallen logs (jump or dodge; a full-width log must be jumped) and open water (jump or dodge). Glowing crystals add to your score.
+- **Levels:** each level is longer and faster, with less space between obstacles. New patterns unlock as you go: logs at 2, open water at 3, double blocks at 4, full-width logs and jump-then-dodge combos at 5, double holes at 6, slaloms at 7. Each level also moves the day on (morning → sunset → dusk → night → snowy night → aurora, then round again). When it gets dark, a headlamp lights the course.
+- **Lives and score:** you have three lives. Score is distance, plus crystals, plus a bonus for each level. Your best score is saved.
+
 ## Scenes
 
 Morning · Sunset · Dusk · Night · Snowy night · Aurora. Switching between them blends the sky, light, fog and ice over a few seconds.
@@ -85,8 +103,26 @@ All tracks follow the same chord clock, so switching crossfades without clashing
 - **Image-based lighting:** the live sky is captured as an HDR cube map and prefiltered with `PMREMGenerator`. It is re-captured while scenes blend, so the aurora really does light the snow green.
 - **Soft shadows:** a 4096² PCF shadow map follows the skater and is snapped to texels so it doesn't shimmer. It fades out for a sun below the horizon and softens under cloud. The ice shader samples it too, darkening the frost and the ice beneath it but not the mirror reflection.
 - **Grounding:** contact occlusion is baked under every tree and rock, and screen-space ambient occlusion (SSAO) is reconstructed from the scene depth.
-- **Post-processing** (`src/post.js`): 4× MSAA HDR scene pass → SSAO + god rays (radial blur of the sky near the sun) → depth of field with a slow autofocus → subtle bloom → ACES tone mapping and sRGB output → film grain and vignette. The grain holds still when *reduce motion* is on.
+- **Post-processing** (`src/graphics/post.js`): 4× MSAA HDR scene pass → SSAO + god rays (radial blur of the sky near the sun) → depth of field with a slow autofocus → subtle bloom → ACES tone mapping and sRGB output → film grain and vignette. The grain holds still when *reduce motion* is on.
 - **Lights** use physical units (three.js's default since r155). The pixel ratio is capped at 2.
+
+## Code layout
+
+`src/main.js` creates each system, wires them together and runs the frame loop. Everything else is a small module that exports a `createX()` factory:
+
+| Folder | What's in it |
+| --- | --- |
+| `core/` | renderer and camera setup, constants, frame-rate limiter, storage and small helpers |
+| `world/` | heightfield and noise, terrain, trees, rocks, lights, sky, sky lighting (IBL), ice, skate marks, snow, procedural textures, and the time-of-day blending (`atmosphere.js`) |
+| `world/shaders/` | GLSL for the sky, ice and snow, plus shared noise |
+| `player/` | the skater (Zen physics, Run pose, blade marks), first-person camera rig, keyboard/mouse/touch input |
+| `game/` | Run mode: the course, obstacles, levels, HUD |
+| `graphics/` | post-processing, quality tiers and GPU detection, graphics settings with the Auto governor |
+| `audio/` | the synthesised soundscape and music |
+| `ui/` | menus, Sound/Music, Graphics, presets and the mode switch |
+| `data/` | scene presets |
+
+Vite bundles all of it into a single file for production, so the split has no runtime cost.
 
 ## Publish to GitHub Pages
 

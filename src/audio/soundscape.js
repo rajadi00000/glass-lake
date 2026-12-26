@@ -20,6 +20,22 @@ export const TRACKS = [
 
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
 
+// Run-mode pickup tune: semitones above C6, one note per crystal. Phrases are played in TUNE_ORDER,
+// so the melody keeps moving instead of climbing to a ceiling.
+const TUNE_ROOT = 1046.5;
+const PHRASES = [
+  [4, 7, 9, 7, 4, 2, 0, 2],
+  [4, 7, 9, 12, 9, 7, 4, 7],
+  [9, 12, 14, 12, 9, 7, 9, 4],
+  [12, 14, 16, 14, 12, 9, 7, 9],
+  [7, 9, 12, 9, 7, 4, 2, 4],
+  [4, 2, 0, 2, 4, 7, 4, 0],
+];
+const TUNE_ORDER = [0, 1, 0, 2, 3, 4, 3, 5];
+const TUNE = TUNE_ORDER.flatMap((p, k) => PHRASES[p].map((n, i) => ({ n, phraseStart: i === 0, phrase: k })));
+// pickups land on a 16th-note grid at 112 bpm, so bursts of crystals play in rhythm
+const TUNE_GRID = 60 / 112 / 4;
+
 const CHORDS = [
   [261.63, 329.63, 392.0, 493.88, 587.33],
   [329.63, 392.0, 440.0, 523.25],
@@ -63,6 +79,8 @@ export function createSoundscape() {
   let scene = SCENES.sunset;
   let track = 'air';
   let listeners = [];
+  let tunePos = 0;
+  let tuneLast = 0;
   const n = {};
 
   function loop(buf) {
@@ -434,6 +452,34 @@ export function createSoundscape() {
     },
     onChange(fn) {
       listeners.push(fn);
+    },
+    // a bright tine; higher steps climb the pentatonic scale (pickups, level-ups)
+    chime(step = 0, amp = 0.05) {
+      if (!audible()) return;
+      const out = ctx.createGain();
+      out.connect(n.master);
+      out.connect(n.reverb);
+      const f = PENTA[Math.min(step, PENTA.length - 1)] * 2;
+      partials(f, ctx.currentTime + 0.005, out, amp, [[1, 1, 1.4], [2, 0.18, 0.5], [4.02, 0.12, 0.25]], 0.002);
+    },
+    // the next note of the pickup tune; each phrase opens with a soft octave below for body
+    pickup() {
+      const note = TUNE[tunePos % TUNE.length];
+      tunePos++;
+      if (!audible()) return;
+      const at = Math.max(Math.ceil(ctx.currentTime / TUNE_GRID) * TUNE_GRID, tuneLast + TUNE_GRID);
+      tuneLast = at;
+      const out = ctx.createGain();
+      out.connect(n.master);
+      out.connect(n.reverb);
+      const f = TUNE_ROOT * Math.pow(2, note.n / 12);
+      partials(f, at, out, 0.045, [[1, 1, 1.6], [2, 0.16, 0.55], [4.02, 0.1, 0.25]], 0.002);
+      if (note.phraseStart) partials(f / 2, at, out, 0.03, [[1, 1, 2.2], [2, 0.1, 0.8]], 0.004);
+    },
+    // a fresh run starts the tune over; a crash restarts the current phrase
+    restartTune(fromTop) {
+      const k = TUNE[tunePos % TUNE.length].phrase;
+      tunePos = fromTop ? 0 : Math.floor(tunePos / TUNE.length) * TUNE.length + k * 8;
     },
     setScene(name) {
       scene = SCENES[name] || scene;
