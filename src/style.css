@@ -114,7 +114,8 @@ body {
   letter-spacing: 0.08em;
 }
 
-#music-name {
+#music-name,
+.menu-value {
   color: var(--frost);
   margin-left: 0.35rem;
 }
@@ -150,6 +151,18 @@ body {
 
 .music-list[hidden] {
   display: none;
+}
+
+.menu-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.menu-group + .menu-group {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
 }
 
 .music-list button {

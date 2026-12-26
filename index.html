@@ -38,6 +38,21 @@
         <button type="button" data-track="harp" aria-pressed="false">Harp</button>
         <button type="button" data-track="none" aria-pressed="false">None</button>
       </div>
+      <button id="gfx-toggle" class="music-toggle" type="button" aria-expanded="false" aria-controls="gfx-list">
+        Graphics <span id="gfx-name" class="menu-value">Auto</span>
+      </button>
+      <div id="gfx-list" class="music-list" hidden>
+        <div class="menu-group" role="group" aria-label="Quality">
+          <button type="button" data-quality="auto" aria-pressed="true">Auto</button>
+          <button type="button" data-quality="low" aria-pressed="false">Low</button>
+          <button type="button" data-quality="medium" aria-pressed="false">Medium</button>
+          <button type="button" data-quality="high" aria-pressed="false">High</button>
+        </div>
+        <div class="menu-group" role="group" aria-label="Frame rate">
+          <button type="button" data-fps="30" aria-pressed="false">30 fps</button>
+          <button type="button" data-fps="60" aria-pressed="true">60 fps</button>
+        </div>
+      </div>
     </div>
 
     <nav class="presets" aria-label="Time and weather">
